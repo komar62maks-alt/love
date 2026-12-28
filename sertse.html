@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Це для тебе, сонечко</title>
+<meta name="claude:search" content="Романтична листівка: кнопка, після натискання на чорному тлі з’являється анімоване серце зі слів «Я тебе люблю», що переливається рожевими кольорами.">
+<style>
+  *{margin:0;padding:0;box-sizing:border-box}
+  html,body{width:100%;height:100%;overflow:hidden;background:#000}
+  #start{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;padding:24px}
+  #btn{border:0;border-radius:999px;padding:22px 36px;font:600 21px/1.3 system-ui,sans-serif;color:#fff;cursor:pointer;
+       background:linear-gradient(120deg,#ff4d8d,#ff7aa8,#ff9a8b,#ff4d8d);background-size:300% 100%;
+       animation:flow 4s linear infinite,pulse 1.6s ease-in-out infinite}
+  @keyframes flow{to{background-position:300% 0}}
+  @keyframes pulse{0%,100%{transform:scale(1);box-shadow:0 0 18px #ff4d8d88}50%{transform:scale(1.06);box-shadow:0 0 42px #ff4d8dcc}}
+  canvas{position:fixed;inset:0;width:100%;height:100%;display:none}
+  @media (prefers-reduced-motion:reduce){#btn{animation:none}}
+</style>
+</head>
+<body>
+<div id="start"><button id="btn">Це для тебе, сонечко 💗</button></div>
+<canvas id="c" role="img" aria-label="Серце зі слів «Я тебе люблю»"></canvas>
+<script>
+const TEXT = "Я тебе люблю";
+const canvas = document.getElementById("c"), ctx = canvas.getContext("2d");
+// теплі рожеві відтінки
+const COLORS = ["#ff2e74","#ff4d8d","#ff6fa5","#ff8fb8","#ffb3cd","#ff9a9e","#ff7a85","#f7519b"];
+let W, H, words = [], sprites = [], sw, sh, running = false;
+
+// контур серця (параметрична формула)
+function heart(t){
+  return [16*Math.sin(t)**3,
+          -(13*Math.cos(t)-5*Math.cos(2*t)-2*Math.cos(3*t)-Math.cos(4*t))];
+}
+
+function build(){
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  canvas.width = W*dpr; canvas.height = H*dpr;
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+
+  const s = Math.min(W/40, H/36);          // масштаб серця
+  const font = Math.max(8, s*.95);
+
+  // заздалегідь малюємо напис кожним кольором (щоб не гальмувало)
+  sprites = COLORS.map(color => {
+    const el = document.createElement("canvas"), g = el.getContext("2d");
+    g.font = `700 ${font}px system-ui,sans-serif`;
+    sw = g.measureText(TEXT).width + font*2; sh = font*3;
+    el.width = sw*dpr; el.height = sh*dpr;
+    g.scale(dpr,dpr);
+    g.font = `700 ${font}px system-ui,sans-serif`;
+    g.textAlign = "center"; g.textBaseline = "middle";
+    g.shadowColor = color; g.shadowBlur = font*.7; g.fillStyle = color;
+    g.fillText(TEXT, sw/2, sh/2);
+    return el;
+  });
+
+  words = [];
+  // контур із написів
+  const pts = [], len = [0];
+  for(let i=0;i<=600;i++){
+    const [x,y] = heart(i/600*Math.PI*2);
+    pts.push([x*s, (y-2.5)*s]);
+    if(i) len.push(len[i-1] + Math.hypot(pts[i][0]-pts[i-1][0], pts[i][1]-pts[i-1][1]));
+  }
+  for(let j=0,i=0;j<56;j++){
+    while(len[i] < j/56*len[600]) i++;
+    words.push({x:pts[i][0], y:pts[i][1], a:1, d:j});
+  }
+
+  // заповнення всередині: рівні рядки, що не виходять за контур
+  const inside = (x,y) => {
+    let r = false;
+    for(let i=0,j=600;i<=600;j=i++){
+      const [ax,ay] = pts[i], [bx,by] = pts[j];
+      if((ay>y) !== (by>y) && x < (bx-ax)*(y-ay)/(by-ay)+ax) r = !r;
+    }
+    return r;
+  };
+  const tw = sw - font*2, stepX = tw + font*.6, stepY = font*1.6;
+  let row = 0;
+  for(let y=-12*s; y<15*s; y+=stepY, row++){
+    for(let x=-18*s + (row%2)*stepX/2; x<18*s; x+=stepX){
+      const fits = [-.42,0,.42].every(k => inside(x+tw*k, y-font*.8) && inside(x+tw*k, y+font*.8));
+      if(fits) words.push({x, y, a:.75, d:words.length});
+    }
+  }
+}
+
+function draw(ms){
+  const t = ms/1000;
+  ctx.clearRect(0,0,W,H);
+  // серцебиття
+  const b = t % 1.4;
+  const beat = 1 + .05*Math.exp(-((b-.15)**2)/.006) + .035*Math.exp(-((b-.45)**2)/.008);
+  words.forEach(w => {
+    // хвиля кольору, що біжить по серцю
+    const wave = t*2.5 + (w.x + w.y)/90;
+    const n = COLORS.length, k = Math.floor(wave), i = (k % n + n) % n, f = wave - k;
+    const appear = Math.min(1, Math.max(0, t*120 - w.d)/25); // поступова поява
+    const x = W/2 + w.x*beat - sw/2, y = H/2 + w.y*beat - sh/2;
+    const alpha = appear * w.a * (.85 + .15*Math.sin(t*3 + w.d));
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(sprites[i], x, y, sw, sh);
+    ctx.globalAlpha = alpha*f;
+    ctx.drawImage(sprites[(i+1)%COLORS.length], x, y, sw, sh);
+  });
+  ctx.globalAlpha = 1;
+}
+
+document.getElementById("btn").onclick = () => {
+  document.getElementById("start").style.display = "none";
+  canvas.style.display = "block";
+  const el = document.documentElement;
+  if(el.requestFullscreen) el.requestFullscreen().catch(()=>{});
+  build();
+  if(running) return;
+  running = true;
+  let t0;
+  requestAnimationFrame(function loop(now){
+    t0 ??= now; draw(now - t0); requestAnimationFrame(loop);
+  });
+};
+addEventListener("resize", () => { if(running) build(); });
+</script>
+</body>
+</html>
